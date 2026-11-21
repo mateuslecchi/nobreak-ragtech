@@ -58,11 +58,13 @@ os 123 quadros do Pi. Um quadro só é aceito com `55 55` no início **e** a som
 | 0–1 | sincronismo | sempre `55 55` | confirmado |
 | 2–12 | constantes | não mudaram em nenhuma condição. **Não** contêm o número de série (veja Metodologia) | desconhecido |
 | 13–19 | flags | veja abaixo | parcial |
+| 20 | estágio da bateria | `03` normal (com rede e na bateria); `02` no fim da descarga, a partir de 11,0 V, no mesmo quadro em que a saída cai para ~101 V | hipótese |
 | 21 | tensão de entrada | `×1,065` → V (123 → 131 V, 124 → 132 V). Sem rede, o byte cai para 7–9 | hipótese forte |
 | 22 | tensão de saída | `×0,5892` → V (193 → 113,7; 194 → 114,3; 195 → 114,9; 197 → 116,1) | confirmado |
 | 23 | carga na saída | `×2,5` → %, arredondando 0,5 para cima (1 → 3 %, 3 → 8 %, 4 → 10 %) | confirmado |
 | 24 | tensão da bateria | `×0,0618` → V (206 → 12,7 … 230 → 14,2) | confirmado |
-| 25, 27, 28 | constantes | `00`, `0f`, `11` | desconhecido |
+| 25 | contagem para desligar | `00` normalmente; nos últimos ~30 s da bateria, segundos até o corte (30, 28, 27 … 2, 1) | confirmado (1 descarga) |
+| 27, 28 | constantes | `0f`, `11` | desconhecido |
 | 26 | frequência | `79,7 − 0,2 × b26` → Hz (99 → 59,9; 97 → 60,3). Não mudou na bateria | estimativa |
 | 29 | temperatura | °C direto (38 a 45 nos testes) | confirmado |
 | 30–31 | soma de verificação | veja acima | confirmado |
@@ -84,6 +86,10 @@ recarga). Carregando a 14,2 V, o software mostra 110–111 %; o serviço limita 
 (`0x87`), é uma estimativa por tensão: no começo de uma queda ela afunda pela resistência interna, e é por isso
 que existe o assentamento da política de desligamento.
 
+Na descarga completa (carga ~0 %, 5 h 02 min), o corte veio em ~9,8 V (`b24` 158), perto do 0 % da fórmula. Mas
+o % **não é proporcional ao tempo que resta**: a tensão desce devagar e despenca no fim. Com 40 % faltavam 42 min
+(14 % do tempo total); com 30 %, 21 min; com 20 %, 7,7 min; com 15 %, 4,2 min.
+
 ### Corrente, potência e firmware
 
 O quadro não traz corrente nem versão de firmware. A API devolve `corrente_saida_a: null` e `firmware: null`, e
@@ -101,10 +107,17 @@ o arquivo do NUT omite `output.current` e `output.apower`, para não publicar um
 | 13, 15 | `0x40` | alterna | alterna | alterna sozinho a cada poucos quadros, sem relação com a rede | ruído/pulso |
 | 15 | `0x03` | `3` | `0` | some na bateria | observação |
 | 15 | `0x80` | 1 com bateria em flutuação (13,7 V) | — | apagou depois da queda e não acendeu na recarga (13,1 → 13,5 V) nem com 14,2 V | hipótese: "bateria carregada/flutuação" |
+| 20 | `03` → `02` | `03` | `02` no fim | liga a 11,0 V, **15,7 min** antes do corte, e fica até o fim. No mesmo quadro a saída cai de ~116 V para ~101 V | hipótese: 1º estágio de bateria fraca / saída reduzida |
+| **18** + 19 | `0x40` + `0x20` | 0 | 1 no fim | ligam juntos a 10,44 V, **163 s** antes do corte; ficam ligados em ~104 de 119 quadros e apagam ~18 s antes do fim, já durante a contagem | hipótese forte: **bateria baixa** |
+| 14, 15, 17 | `0x40`, `0x10`, `0x02` | 0 | 1 no fim | ligam juntos a 9,95 V, **29 s** antes do corte, no mesmo quadro em que começa a contagem do byte 25, e ficam até o fim | hipótese forte: **desligamento iminente** |
 
-**Não observados:** bateria baixa, fim de bateria e sobrecarga. A queda mais funda chegou a 72 %. Sem eles, o
-`LB` do NUT vem só do `LB` derivado da autonomia projetada (`NOBREAK_LB_PROJETADO_MIN`), que já existe para a
-família 10.
+Os estágios do fim foram vistos uma vez, com carga ~0 %. Com carga maior, as tensões podem ser outras.
+**Sobrecarga** não foi observada.
+
+Hoje o serviço ainda não usa esses bits: o `LB` do NUT vem do `LB` derivado da autonomia projetada
+(`NOBREAK_LB_PROJETADO_MIN`), como na família 10. Repassando a descarga pela lógica do serviço, o `LB`
+derivado sairia com 4,8 min de sobra: a projeção linear superestima até o joelho da curva (aos 270 min previa
+158 min, e faltavam 32), e só acerta porque o % despenca junto com a tensão no fim.
 
 ## Como o serviço usa
 
@@ -212,6 +225,27 @@ rede, meio da queda, primeiro quadro com rede de volta e recarga. Cada um é con
 software oficial mostrava no mesmo instante. Também há testes de soma, quadro corrompido, sincronização no fluxo
 (lixo antes, quadro partido), alarme, log de eventos e arquivo do NUT.
 
+### 9. Descarga completa
+
+- **Montagem:** o nobreak foi tirado da tomada às 20:56:30 com só o Raspberry Pi e os aparelhos de rede ligados
+  (carga lida 0 %) e ficou na bateria até desligar sozinho. O Pi, ligado no próprio nobreak, gravou tudo. O
+  serviço ficou parado.
+- **Gravador:** um script Python sem dependências que abre a porta com `O_RDONLY`, então o próprio sistema recusa
+  qualquer escrita. Ele valida cada quadro (`55 55` + soma) e grava uma linha por quadro com `fsync`, para o
+  arquivo sobreviver ao corte de energia. Na bateria, também roda `sync` a cada 30 s. Um freio a 11,4 V parou os
+  outros containers do Pi para proteger o cartão SD. O freio não mexe no nobreak.
+- **Durante o teste:** a partir dos 117 min, a CPU do Pi foi ocupada nos 4 núcleos (prioridade mínima), para
+  gastar mais bateria. A carga lida continuou em 0 %.
+- **Resultado:** 14.084 quadros válidos, nenhum inválido e nenhuma desconexão da porta até o corte. O último quadro
+  (`b25 = 1`) chegou 5 h 02 min 18 s depois da queda. O quadro seguinte não chegou, porque o nobreak cortou a
+  saída e o Pi desligou junto.
+- **Análise:**
+  - Primeira aparição de cada valor de cada byte que não é medida, com a hora e a tensão da bateria.
+  - Estabilidade de cada bit novo depois de ligar.
+  - A curva de tensão por minuto.
+  - O replay dos quadros pela projeção de autonomia do serviço (`piso_pct` 15, assentamento 60 s, `LB` derivado
+    com ≤ 5 min).
+
 ## Capturas
 
 As capturas filtradas (só o nobreak) e os valores de referência alinhados no tempo estão em
@@ -219,8 +253,9 @@ As capturas filtradas (só o nobreak) e os valores de referência alinhados no t
 
 ## Pendências
 
-- Bits de bateria baixa, fim de bateria e sobrecarga: precisam de uma descarga mais longa (com carga de teste e
-  nada importante no nobreak) ou de sobrecarga controlada.
+- Bateria baixa e fim de bateria: vistos em uma descarga com carga ~0 %. Falta repetir com carga maior, para
+  ver se as tensões dos estágios (bytes 20, 18 e 25) mudam, e então usar os bits no `LB` do NUT.
+- Sobrecarga: precisa de sobrecarga controlada.
 - Escala × deslocamento da entrada: só com outra tensão de rede (ou em 220 V).
 - Frequência: mais pontos para trocar a estimativa linear por uma fórmula.
 - Bytes constantes 2–12, 25, 27 e 28: provavelmente modelo e configuração. Precisa de outro exemplar da Quadri

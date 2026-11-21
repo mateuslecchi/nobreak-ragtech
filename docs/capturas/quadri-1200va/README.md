@@ -10,6 +10,7 @@ os metadados de sistema da captura. Abrem no Wireshark; o filtro `usbcom` mostra
 | `2-carga.pcapng` | 211 | um servidor ligado no nobreak (carga 3 % → 8–10 %) e depois desligado |
 | `3-queda-de-energia.pcapng` | 229 | nobreak tirado da tomada por ~100 s (rel. 111 → 211 s) e recarga em seguida |
 | `4-pi-escuta-2400-120s.txt` | 90 | escuta no Raspberry Pi a 2400 baud, 120 s, sem transmitir (quadro em hex + decodificação) |
+| `5-descarga-completa.txt` | 718 | descarga até o nobreak desligar (5 h 02 min, carga ~0 %), gravada no Pi só escutando. Trecho: todos os quadros no início da queda, na troca do byte 20 e nos últimos 4 min (bateria baixa e contagem do byte 25), e um por minuto no resto |
 
 Nenhuma captura tem transferência do PC para o nobreak: o software oficial só escuta.
 
