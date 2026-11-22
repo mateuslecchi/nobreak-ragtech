@@ -90,6 +90,11 @@ Na descarga completa (carga ~0 %, 5 h 02 min), o corte veio em ~9,8 V (`b24` 158
 o % **não é proporcional ao tempo que resta**: a tensão desce devagar e despenca no fim. Com 40 % faltavam 42 min
 (14 % do tempo total); com 30 %, 21 min; com 20 %, 7,7 min; com 15 %, 4,2 min.
 
+A recarga depois de zerar levou **31,6 h** até a flutuação, com carga de 3 %. Em 24 h a bateria estava em
+13,2 V (85 % pela fórmula). Depois veio a absorção, de 14,0 a 14,34 V, e por fim a flutuação, em 13,78 V com o
+bit `0x80` do byte 15. Na absorção, a fórmula já marca 100 %. Como a tensão oscila entre 13,7 e 14,1 V nessa
+fase, o `CHRG` (calculado pelo %) alterna.
+
 ### Corrente, potência e firmware
 
 O quadro não traz corrente nem versão de firmware. A API devolve `corrente_saida_a: null` e `firmware: null`, e
@@ -106,7 +111,7 @@ o arquivo do NUT omite `output.current` e `output.apower`, para não publicar um
 | 13 | `0x02` | 1 | 0 | some na bateria | observação |
 | 13, 15 | `0x40` | alterna | alterna | alterna sozinho a cada poucos quadros, sem relação com a rede | ruído/pulso |
 | 15 | `0x03` | `3` | `0` | some na bateria | observação |
-| 15 | `0x80` | 1 com bateria em flutuação (13,7 V) | — | apagou depois da queda e não acendeu na recarga (13,1 → 13,5 V) nem com 14,2 V | hipótese: "bateria carregada/flutuação" |
+| 15 | `0x80` | 1 com bateria em flutuação (13,7 V) | — | apagado na recarga e na absorção (14,1–14,3 V). Depois da descarga completa, acendeu no mesmo intervalo em que a absorção terminou (14,34 V → 13,78 V), 31,6 h após a volta da rede | hipótese forte: "bateria carregada/flutuação" |
 | 20 | `03` → `02` | `03` | `02` no fim | liga a 11,0 V, **15,7 min** antes do corte, e fica até o fim. No mesmo quadro a saída cai de ~116 V para ~101 V | hipótese: 1º estágio de bateria fraca / saída reduzida |
 | **18** + 19 | `0x40` + `0x20` | 0 | 1 no fim | ligam juntos a 10,44 V, **163 s** antes do corte; ficam ligados em ~104 de 119 quadros e apagam ~18 s antes do fim, já durante a contagem | hipótese forte: **bateria baixa** |
 | 14, 15, 17 | `0x40`, `0x10`, `0x02` | 0 | 1 no fim | ligam juntos a 9,95 V, **29 s** antes do corte, no mesmo quadro em que começa a contagem do byte 25, e ficam até o fim | hipótese forte: **desligamento iminente** |
